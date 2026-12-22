@@ -119,6 +119,9 @@ input.meter:focus { background: var(--surface); border-color: var(--accent); }
 
 /* Tabellen */
 .table-scroll { overflow-x: auto; }
+.table-full { overflow-x: auto; } /* nur seitlich scrollbar, nie vertikal */
+.table-full th { position: static; }
+.mnote { display: none; }
 table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; background: var(--surface); position: sticky; top: 0; }
@@ -185,7 +188,18 @@ nav.tabs a svg { display: none; }
   .kpi.open dl > :nth-child(n+5) { display: revert; }
   .kpi::after { content: "Details ▾"; font-size: 0.75rem; color: var(--muted); }
   .kpi.open::after { content: "weniger ▴"; }
-  #aTable th:nth-child(n+4), #aTable td:nth-child(n+4) { display: none; }
+  /* Erfassen: größere Schrift */
+  #view-erfassen .meter-row .name, #view-erfassen label.name { font-size: 1.2rem; }
+  #view-erfassen .hint, #view-erfassen .muted, #view-erfassen .swap label, #view-erfassen .swlbl, #view-erfassen .toast { font-size: 1rem; }
+  #view-erfassen .lead { font-size: 1.08rem; }
+  #view-erfassen h2 { font-size: 1.4rem; }
+  #view-erfassen input.meter { font-size: 1.9rem; }
+  #view-erfassen .datebar input[type=date] { font-size: 1.2rem; flex: 1 1 100%; order: -1; }
+  #view-erfassen .datebar .wd { flex: 1 1 auto; text-align: right; }
+  #view-erfassen button { font-size: 1.1rem; }
+  #view-erfassen button.small { font-size: 1rem; }
+  #view-erfassen .recent li { font-size: 1.15rem; padding: 12px 0; }
+  #view-erfassen .chip { font-size: 0.85rem; }
   th, td { padding: 12px 10px; }
   .chart-box { height: 240px; }
 }
@@ -313,7 +327,7 @@ nav.tabs a svg { display: none; }
         <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)"><input type="checkbox" id="aBase"> Grundgebühren anteilig in Kosten</label>
       </div>
       <div class="chart-box"><canvas id="aChart" aria-label="Auswertungsdiagramm"></canvas></div>
-      <div class="table-scroll" style="max-height:480px"><table id="aTable"></table></div>
+      <div class="table-full"><table id="aTable"></table></div>
       <p class="muted" style="font-size:.8rem;margin:0" id="aMethod"></p>
     </div>
   </section>
@@ -902,7 +916,7 @@ function renderAnalysis() {
     if (r.noT) notes.push(`${r.noT} T. ohne Tarif`);
     const v = r.v + r.fv, c = r.c + r.fc, n = r.n + r.fn;
     const label = gran === "day" ? `${WD[new Date(toDay(r.key) * DAY).getUTCDay()].slice(0, 2)} ${fmtDate(r.key)}` : gran === "month" ? `${MONTHS[+r.key.slice(5, 7) - 1]} ${r.key.slice(0, 4)}` : r.key;
-    return `<tr class="${r.n ? "" : "fc"}"><td>${label}</td>${isCost ? "" : `<td class="num">${fmt(v, md.dec)}</td>`}<td class="num">${eur(c)}</td><td class="num">${n ? (isCost ? eur(c / n) : fmt(v / n, md.dec ? 2 : 1)) : "–"}</td><td class="num">${r.n}</td><td style="text-align:left" class="muted">${notes.join(" · ")}</td></tr>`;
+    return `<tr class="${r.n ? "" : "fc"}"><td>${label}${notes.length ? `<span class="mnote">${notes.join(" · ")}</span>` : ""}</td>${isCost ? "" : `<td class="num">${fmt(v, md.dec)}</td>`}<td class="num">${eur(c)}</td><td class="num">${n ? (isCost ? eur(c / n) : fmt(v / n, md.dec ? 2 : 1)) : "–"}</td><td class="num">${r.n}</td><td style="text-align:left" class="muted">${notes.join(" · ")}</td></tr>`;
   }).join("");
   const foot = rows.length ? `<tfoot><tr><td>Summe${tfv || tfc ? " inkl. Prognose" : ""}</td>${isCost ? "" : `<td class="num">${fmt(tv + tfv, md.dec)}</td>`}<td class="num">${eur(tc + tfc)}</td><td class="num">${tn + 0 ? (isCost ? eur((tc + tfc) / (tn + rows.reduce((a, r) => a + r.fn, 0))) : fmt((tv + tfv) / (tn + rows.reduce((a, r) => a + r.fn, 0)), md.dec ? 2 : 1)) : "–"}</td><td class="num">${tn}</td><td></td></tr></tfoot>` : "";
   $("aTable").innerHTML = rows.length ? head + `<tbody>${[...body.split("</tr>").filter(Boolean).map(x => x + "</tr>")].reverse().join("")}</tbody>` + foot : `<tbody><tr><td class="empty">Für diesen Zeitraum gibt es keine Daten.</td></tr></tbody>`;
