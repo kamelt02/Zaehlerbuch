@@ -82,9 +82,10 @@ input.meter:focus { background: var(--surface); border-color: var(--accent); }
 
 /* Erfassen */
 .entry-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-@media (max-width: 860px) { .entry-grid { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .entry-grid { grid-template-columns: minmax(0, 1fr); } }
+.stack { min-width: 0; }
 .datebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.datebar input[type=date] { font-family: var(--f-mono); font-size: 1.05rem; }
+.datebar input[type=date] { font-family: var(--f-mono); font-size: 1.05rem; flex: 1 1 12rem; min-width: 12rem; }
 .datebar .wd { color: var(--muted); font-weight: 500; min-width: 7ch; }
 .meters { display: grid; gap: 12px; margin-top: 16px; }
 .meter-row { display: grid; grid-template-columns: 6px minmax(0, 1fr) minmax(0, 190px); gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -148,6 +149,9 @@ html { scroll-padding-top: env(safe-area-inset-top, 0px); -webkit-text-size-adju
 .swbtn { margin-top: 8px; }
 nav.tabs a svg { display: none; }
 @media (max-width: 700px) {
+  html { font-size: 106.25%; } /* 17px statt 16px: alle rem-Größen wachsen mit */
+  body { font-size: 1rem; }
+  .meter-row .hint, .toast, table, .controls label, .settings-grid label { font-size: 0.92rem; }
   .top .wrap { padding-block: 8px; gap: 8px; }
   nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; gap: 0; flex-wrap: nowrap; background: var(--surface); border-top: 1px solid var(--line); padding: 6px max(4px, env(safe-area-inset-left, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)); }
   nav.tabs a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; padding: 4px 0; font-size: 0.7rem; border-radius: 10px; }
@@ -212,9 +216,10 @@ nav.tabs a svg { display: none; }
   <section id="view-erfassen" class="stack" hidden>
     <div>
       <h1>Zählerstände erfassen</h1>
-      <p class="lead">Trage die abgelesenen Zählerstände ein. Einzelne Zähler oder ganze Tage darfst du auslassen: Der Verbrauch dazwischen wird gleichmäßig auf die Tage verteilt.</p>
+      <p class="lead">Trage die abends abgelesenen Zählerstände ein. Die Wärmepumpe hat unten ihre eigene Eingabe für Tageswerte. Einzelne Zähler oder ganze Tage darfst du auslassen: Der Verbrauch dazwischen wird gleichmäßig auf die Tage verteilt.</p>
     </div>
     <div class="entry-grid">
+      <div class="stack">
       <form class="panel" id="entryForm" autocomplete="off">
         <div class="datebar">
           <button type="button" id="dPrev" aria-label="Vorheriger Tag">◀</button>
@@ -231,6 +236,30 @@ nav.tabs a svg { display: none; }
           <span class="toast" id="toast" role="status"></span>
         </div>
       </form>
+      <form class="panel" id="wpForm" autocomplete="off">
+        <h2 style="margin:0">Wärmepumpe: Tagesverbrauch</h2>
+        <p class="muted" style="margin:4px 0 12px;font-size:.85rem">Der Tageswert aus der Viessmann-App, meist am Folgetag. Er gehört zu dem Tag, den du hier wählst, und wird nicht auf andere Tage verteilt.</p>
+        <div class="datebar">
+          <button type="button" id="wpPrev" aria-label="Vorheriger Tag">◀</button>
+          <input type="date" id="wpDate" required>
+          <button type="button" id="wpNext" aria-label="Nächster Tag">▶</button>
+          <button type="button" id="wpYest">Gestern</button>
+          <span class="wd" id="wpWd"></span>
+        </div>
+        <div class="meters">
+          <div class="meter-row">
+            <span class="swatch" style="background:var(--c-wp)"></span>
+            <div><label class="name" for="in-wd">Wärmepumpe</label> <span class="muted">· kWh an diesem Tag</span><div class="hint" id="hint-wd"></div></div>
+            <div class="meter-in"><input class="meter" id="in-wd" inputmode="decimal" placeholder="0,0"></div>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" class="primary">Speichern</button>
+          <span id="wpDelWrap"></span>
+          <span class="toast" id="wpToast" role="status"></span>
+        </div>
+      </form>
+      </div>
       <aside class="panel">
         <h2>Letzte Ablesungen</h2>
         <p class="muted" style="margin:4px 0 0;font-size:.85rem">Antippen zum Bearbeiten.</p>
@@ -365,10 +394,13 @@ const isLeap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 const METERS = [
   { k: "e1", unit: "kWh", dec: 0, color: "--c-strom" },
   { k: "e2", unit: "kWh", dec: 0, color: "--c-strom" },
-  { k: "wp", unit: "kWh", dec: 1, color: "--c-wp", label: "Wärmepumpe" },
   { k: "w", unit: "m³", dec: 1, color: "--c-wasser", label: "Wasseruhr" },
   { k: "g", unit: "m³", dec: 1, color: "--c-gas", label: "Gasuhr" },
 ];
+// Wärmepumpe: Tagesverbrauch (kWh) aus der Viessmann-App, gespeichert als r.wd am jeweiligen Tag
+const WP = { k: "wp", unit: "kWh", dec: 1, color: "--c-wp", label: "Wärmepumpe" };
+const hasStands = r => !!r && METERS.some(m => r[m.k] != null);
+function dropStands(ds) { const r = S.readings[ds]; if (!r) return; for (const m of METERS) delete r[m.k]; delete r.o; if (typeof r.wd !== "number") delete S.readings[ds]; }
 const meterLabel = m => m.k === "e1" ? S.settings.name1 : m.k === "e2" ? S.settings.name2 : m.label;
 
 const DEFAULT_SETTINGS = () => ({
@@ -413,27 +445,43 @@ async function persistSettings() {
 /* ---------- Beispieldaten (nur Anzeige, nie gespeichert) ---------- */
 function makeDemo() {
   const out = {}; const end = toDay(todayStr()); const start = toDay("2025-01-01");
-  let e1 = 48210, e2 = 12450, wp = 3120.4, w = 812.3, g = 15403.2; let seed = 7;
+  let e1 = 48210, e2 = 12450, w = 812.3, g = 15403.2; let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let d = start; d <= end; d++) {
     const m = new Date(d * DAY).getUTCMonth(); const winter = Math.cos((m - 0.5) / 12 * 2 * Math.PI); // 1 = Jan, -1 = Jul
     const wpDay = Math.max(1.5, 9 + 9 * winter + rnd() * 3);
-    e1 += 6.5 + rnd() * 3 + winter; e2 += wpDay + 1.2; wp += wpDay; w += 0.32 + rnd() * 0.15; g += Math.max(0.3, 1.6 + 1.5 * winter + rnd() * 0.5);
-    if (rnd() < 0.22 && d !== end) continue; // Tage auslassen
-    const r = { e1: Math.round(e1), e2: Math.round(e2), wp: Math.round(wp * 10) / 10, w: Math.round(w * 10) / 10, g: Math.round(g * 10) / 10 };
+    e1 += 6.5 + rnd() * 3 + winter; e2 += wpDay + 1.2; w += 0.32 + rnd() * 0.15; g += Math.max(0.3, 1.6 + 1.5 * winter + rnd() * 0.5);
+    if (rnd() < 0.22 && d !== end) { out[fromDay(d)] = { wd: Math.round(wpDay * 10) / 10 }; continue; } // Tage auslassen
+    const r = { e1: Math.round(e1), e2: Math.round(e2), wd: Math.round(wpDay * 10) / 10, w: Math.round(w * 10) / 10, g: Math.round(g * 10) / 10 };
     if (rnd() < 0.1) delete r.w;
     out[fromDay(d)] = r;
   }
   return out;
 }
+// Ältere Daten mit Wärmepumpen-Zählerstand (r.wp) werden in Tageswerte (r.wd) umgerechnet.
+function migrateWp() {
+  const years = new Set();
+  const pts = Object.entries(S.readings).filter(([, r]) => typeof r.wp === "number").map(([d, r]) => [toDay(d), r.wp, r.o && typeof r.o.wp === "number" ? r.o.wp : null]).sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [da, va] = pts[i], [db_, vb, ob] = pts[i + 1]; const n = db_ - da; const v = Math.max(0, (ob != null ? ob : vb) - va) / n;
+    for (let d = da + 1; d <= db_; d++) { const ds = fromDay(d); const r = S.readings[ds] || (S.readings[ds] = {}); if (typeof r.wd !== "number") r.wd = Math.round(v * 1e6) / 1e6; years.add(ds.slice(0, 4)); }
+  }
+  for (const [d, r] of Object.entries(S.readings)) if ("wp" in r) {
+    delete r.wp; if (r.o) { delete r.o.wp; if (!Object.keys(r.o).length) delete r.o; }
+    if (!Object.keys(r).length) delete S.readings[d]; years.add(d.slice(0, 4));
+  }
+  return years;
+}
 let realReadingsEmpty = true;
 function finishLoad() {
   S.loaded = true;
+  const migYears = migrateWp();
   realReadingsEmpty = Object.keys(S.readings).length === 0;
   S.demo = realReadingsEmpty;
   if (S.demo) S.readings = makeDemo();
   $("demoBanner").hidden = !S.demo;
   recompute(); renderAll();
+  if (migYears.size && !S.demo) (async () => { for (const y of migYears) { try { await persistYear(y); } catch (e) {} } })();
 }
 
 /* ---------- Berechnung ---------- */
@@ -490,10 +538,11 @@ function recompute() {
     series[k] = { map, pts, resets };
     if (pts.length > 1) { minD = Math.min(minD, pts[0][0]); maxD = Math.max(maxD, pts[pts.length - 1][0] - 1); }
   }
+  { const map = new Map(); for (const [d, r] of Object.entries(R)) if (typeof r.wd === "number") map.set(toDay(d), { v: r.wd, est: false }); series.wp = { map, pts: [], resets: 0 }; }
   const days = [];
   if (isFinite(minD)) for (let d = minD; d <= maxD; d++) {
     const ds = fromDay(d); const t = tariffFor(ds); const rec = { d, ds, t, est: {} };
-    for (const { k } of METERS) { const x = series[k].map.get(d); rec[k] = x ? x.v : null; rec.est[k] = x ? x.est : false; }
+    for (const { k } of [...METERS, WP]) { const x = series[k].map.get(d); rec[k] = x ? x.v : null; rec.est[k] = x ? x.est : false; }
     rec.eTot = rec.e1 == null && rec.e2 == null ? null : (rec.e1 ?? 0) + (rec.e2 ?? 0);
     rec.est.eTot = rec.est.e1 || rec.est.e2 || (rec.e1 == null) !== (rec.e2 == null);
     rec.hh = rec.eTot != null && rec.wp != null ? rec.eTot - rec.wp : null; rec.est.hh = rec.est.eTot || rec.est.wp;
@@ -630,13 +679,13 @@ function loadEntry(ds) {
   const r = S.demo ? null : S.readings[ds];
   for (const m of METERS) { $("in-" + m.k).value = r && r[m.k] != null ? fmt(r[m.k], m.dec).replace(/\./g, "") : ""; const o = r && r.o ? r.o[m.k] : null; setSwap(m.k, o != null); if (o != null) $("ino-" + m.k).value = fmt(o, m.dec).replace(/\./g, ""); }
   $("entryWd").textContent = WD[new Date(toDay(ds) * DAY).getUTCDay()];
-  $("delWrap").innerHTML = r ? `<button type="button" class="danger" id="delBtn">Tag löschen</button>` : "";
-  if (r) $("delBtn").onclick = askDelete;
+  $("delWrap").innerHTML = hasStands(r) ? `<button type="button" class="danger" id="delBtn">Tag löschen</button>` : "";
+  if (hasStands(r)) $("delBtn").onclick = askDelete;
   updateHints();
 }
 function askDelete() {
   $("delWrap").innerHTML = `<span class="confirm">Ablesung vom ${fmtDate($("entryDate").value)} löschen? <button type="button" class="danger small" id="delYes">Löschen</button><button type="button" class="small" id="delNo">Abbrechen</button></span>`;
-  $("delYes").onclick = async () => { const ds = $("entryDate").value; delete S.readings[ds]; await saveAfterChange(ds.slice(0, 4), "Ablesung gelöscht."); loadEntry(ds); };
+  $("delYes").onclick = async () => { const ds = $("entryDate").value; dropStands(ds); await saveAfterChange(ds.slice(0, 4), "Ablesung gelöscht."); loadEntry(ds); };
   $("delNo").onclick = () => loadEntry($("entryDate").value);
 }
 function toast(id, msg, err) { const el = $(id); el.textContent = msg; el.className = "toast" + (err ? " err" : ""); clearTimeout(el._t); el._t = setTimeout(() => el.textContent = "", 4000); }
@@ -649,15 +698,51 @@ function renderEntry() {
   if (!$("entryDate").value) loadEntry(todayStr());
   document.querySelectorAll("[data-wpin]").forEach(el => el.textContent = S.settings.wpIn === "e1" ? S.settings.name1 : S.settings.name2);
   METERS.forEach(m => { const l = document.querySelector(`label[for=in-${m.k}]`); if (l) l.textContent = meterLabel(m); });
-  const list = Object.keys(S.readings).sort().reverse().slice(0, 8);
+  const list = Object.keys(S.readings).filter(ds => hasStands(S.readings[ds])).sort().reverse().slice(0, 8);
   $("recentList").innerHTML = list.length ? list.map(ds => {
     const r = S.readings[ds];
-    const chips = METERS.filter(m => r[m.k] != null).map(m => `<span class="chip" style="--chip:var(${m.color})">${m.k === "e1" ? "S1" : m.k === "e2" ? "S2" : m.k === "wp" ? "WP" : m.k === "w" ? "W" : "G"}</span>`).join("");
+    const chips = METERS.filter(m => r[m.k] != null).map(m => `<span class="chip" style="--chip:var(${m.color})">${m.k === "e1" ? "S1" : m.k === "e2" ? "S2" : m.k === "w" ? "W" : "G"}</span>`).join("") + (typeof r.wd === "number" ? `<span class="chip" style="--chip:var(--c-wp)">WP</span>` : "");
     return `<li data-ds="${ds}"><span class="num">${fmtDate(ds)}</span><span class="chips">${chips}</span></li>`;
   }).join("") : `<li class="muted" style="cursor:default">Noch keine Ablesungen.</li>`;
   if (S.demo) $("recentList").insertAdjacentHTML("afterbegin", `<li class="muted" style="cursor:default;border-top:0">Beispielwerte, nicht bearbeitbar</li>`);
+  if (!$("wpDate").value) loadWp(wpYesterday());
   $("recentList").querySelectorAll("li[data-ds]").forEach(li => li.onclick = () => { if (!S.demo) loadEntry(li.dataset.ds); });
 }
+/* ---------- Wärmepumpe: Tagesverbrauch ---------- */
+const wpYesterday = () => fromDay(toDay(todayStr()) - 1);
+function wpHint() {
+  const ds = $("wpDate").value; if (!ds) return;
+  const days = Object.keys(S.readings).filter(d => typeof S.readings[d].wd === "number").sort(); const last = days[days.length - 1];
+  const v = parseNum($("in-wd").value); let h = last && !S.demo ? `Letzter Tag mit Wert: <b class="num">${fmtDate(last)}</b>` : "Noch kein Tageswert";
+  const miss = last && !S.demo ? toDay(wpYesterday()) - toDay(last) : 0;
+  if (miss > 0) h += ` · <span class="warn">${miss === 1 ? "gestern fehlt" : miss + " Tage bis gestern fehlen"}</span>`;
+  if (Number.isNaN(v)) h += ` · <span class="bad">keine gültige Zahl</span>`;
+  else if (v != null && v < 0) h += ` · <span class="bad">darf nicht negativ sein</span>`;
+  $("hint-wd").innerHTML = h;
+}
+function loadWp(ds) {
+  $("wpDate").value = ds; const r = S.demo ? null : S.readings[ds]; const has = r && typeof r.wd === "number";
+  $("in-wd").value = has ? fmt(r.wd, 1).replace(/\./g, "") : "";
+  $("wpWd").textContent = WD[new Date(toDay(ds) * DAY).getUTCDay()];
+  $("wpDelWrap").innerHTML = has ? `<button type="button" class="danger" id="wpDelBtn">Wert löschen</button>` : "";
+  if (has) $("wpDelBtn").onclick = async () => { delete S.readings[ds].wd; if (!Object.keys(S.readings[ds]).length) delete S.readings[ds]; await saveAfterChange(ds.slice(0, 4), "Tageswert gelöscht.", "wpToast"); loadWp(ds); };
+  wpHint();
+}
+const shiftWp = n => loadWp(fromDay(toDay($("wpDate").value || wpYesterday()) + n));
+$("wpPrev").onclick = () => shiftWp(-1); $("wpNext").onclick = () => shiftWp(1); $("wpYest").onclick = () => loadWp(wpYesterday());
+$("wpDate").addEventListener("change", () => { if ($("wpDate").value) loadWp($("wpDate").value); });
+$("in-wd").addEventListener("input", wpHint);
+$("wpForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const ds = $("wpDate").value; if (!ds) return toast("wpToast", "Bitte ein Datum wählen.", true);
+  const v = parseNum($("in-wd").value);
+  if (Number.isNaN(v) || (v != null && v < 0)) return toast("wpToast", "Bitte eine gültige Zahl eintragen.", true);
+  if (v == null) return toast("wpToast", "Bitte einen Tagesverbrauch eintragen.", true);
+  if (S.demo) { S.demo = false; S.readings = {}; $("demoBanner").hidden = true; }
+  S.readings[ds] = { ...(S.readings[ds] || {}), wd: Math.round(v * 10) / 10 };
+  await saveAfterChange(ds.slice(0, 4), `Wärmepumpe für ${fmtDate(ds)} gespeichert.`, "wpToast");
+  loadWp(toDay(ds) < toDay(wpYesterday()) ? fromDay(toDay(ds) + 1) : ds);
+});
 function shiftDate(n) { const ds = $("entryDate").value || todayStr(); loadEntry(fromDay(toDay(ds) + n)); }
 $("dPrev").onclick = () => shiftDate(-1); $("dNext").onclick = () => shiftDate(1); $("dToday").onclick = () => loadEntry(todayStr());
 $("entryDate").addEventListener("change", () => { if ($("entryDate").value) loadEntry($("entryDate").value); });
@@ -681,8 +766,8 @@ $("entryForm").addEventListener("submit", async e => {
   let carried = null;
   if (!S.demo && rec.g == null && Object.keys(rec).length) { const p = prevReading("g", ds); if (p) { rec.g = p[1]; carried = p[1]; } }
   if (S.demo) { S.demo = false; S.readings = {}; $("demoBanner").hidden = true; }
-  const existed = !!S.readings[ds];
-  if (Object.keys(rec).length) S.readings[ds] = rec; else if (existed) delete S.readings[ds]; else return toast("toast", "Keine Werte eingetragen.", true);
+  const existed = hasStands(S.readings[ds]);
+  if (Object.keys(rec).length) { const wd = S.readings[ds]?.wd; S.readings[ds] = rec; if (typeof wd === "number") rec.wd = wd; } else if (existed) dropStands(ds); else return toast("toast", "Keine Werte eingetragen.", true);
   await saveAfterChange(ds.slice(0, 4), Object.keys(rec).length ? `Gespeichert für ${fmtDate(ds)}.` + (carried != null ? ` Gas: letzter Stand ${fmt(carried, 1)} übernommen.` : "") : "Ablesung gelöscht.");
   loadEntry(ds);
 });
@@ -872,9 +957,9 @@ function initAnalysisLabels() { $("aMetric").querySelectorAll("option").forEach(
 /* ---------- Daten ---------- */
 function renderData() {
   const list = Object.keys(S.readings).sort().reverse();
-  $("dataTable").innerHTML = `<thead><tr><th>Datum</th>${METERS.map(m => `<th>${esc(meterLabel(m))} (${m.unit})</th>`).join("")}<th></th></tr></thead><tbody>` +
-    (list.length ? list.map(ds => { const r = S.readings[ds]; return `<tr><td class="num">${WD[new Date(toDay(ds) * DAY).getUTCDay()].slice(0, 2)} ${fmtDate(ds)}</td>${METERS.map(m => `<td class="num">${r[m.k] != null ? fmt(r[m.k], m.dec) + swapTag(r, m) : '<span class="muted">–</span>'}</td>`).join("")}<td>${S.demo ? "" : `<button type="button" class="small" data-edit="${ds}">Bearbeiten</button>`}</td></tr>`; }).join("") : `<tr><td colspan="7" class="empty">Noch keine Ablesungen.</td></tr>`) + "</tbody>";
-  $("dataTable").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { loadEntry(b.dataset.edit); location.hash = "erfassen"; });
+  $("dataTable").innerHTML = `<thead><tr><th>Datum</th>${METERS.map(m => `<th>${esc(meterLabel(m))} (${m.unit})</th>`).join("")}<th>Wärmepumpe (kWh/Tag)</th><th></th></tr></thead><tbody>` +
+    (list.length ? list.map(ds => { const r = S.readings[ds]; return `<tr><td class="num">${WD[new Date(toDay(ds) * DAY).getUTCDay()].slice(0, 2)} ${fmtDate(ds)}</td>${METERS.map(m => `<td class="num">${r[m.k] != null ? fmt(r[m.k], m.dec) + swapTag(r, m) : '<span class="muted">–</span>'}</td>`).join("")}<td class="num">${typeof r.wd === "number" ? fmt(r.wd, 1) : '<span class="muted">–</span>'}</td><td>${S.demo ? "" : `<button type="button" class="small" data-edit="${ds}">Bearbeiten</button>`}</td></tr>`; }).join("") : `<tr><td colspan="7" class="empty">Noch keine Ablesungen.</td></tr>`) + "</tbody>";
+  $("dataTable").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { loadEntry(b.dataset.edit); loadWp(b.dataset.edit); location.hash = "erfassen"; });
 }
 async function offerFile(filename, data) {
   const file = new File([data], filename, { type: filename.endsWith(".csv") ? "text/csv" : "application/json" });
@@ -918,11 +1003,14 @@ $("impFile").addEventListener("change", async () => {
     for (const [d, r] of Object.entries(j.readings)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || typeof r !== "object" || !r) continue;
       const x = {}; for (const m of METERS) if (typeof r[m.k] === "number" && isFinite(r[m.k])) x[m.k] = r[m.k];
-      if (r.o && typeof r.o === "object") { const o = {}; for (const m of METERS) if (typeof r.o[m.k] === "number" && isFinite(r.o[m.k]) && x[m.k] != null) o[m.k] = r.o[m.k]; if (Object.keys(o).length) x.o = o; }
+      if (typeof r.wd === "number" && isFinite(r.wd) && r.wd >= 0) x.wd = r.wd;
+      if (typeof r.wp === "number" && isFinite(r.wp)) x.wp = r.wp; // alte Sicherungen mit Zählerstand
+      if (r.o && typeof r.o === "object") { const o = {}; for (const m of [...METERS, WP]) if (typeof r.o[m.k] === "number" && isFinite(r.o[m.k]) && x[m.k] != null) o[m.k] = r.o[m.k]; if (Object.keys(o).length) x.o = o; }
       if (Object.keys(x).length) clean[d] = x;
     }
     if (S.demo) { S.demo = false; S.readings = {}; $("demoBanner").hidden = true; }
-    Object.assign(S.readings, clean);
+    for (const [d, x] of Object.entries(clean)) { const old = S.readings[d]; S.readings[d] = old && typeof old.wd === "number" && x.wd == null ? { ...x, wd: old.wd } : x; }
+    const migYears = migrateWp();
     if (j.settings && Array.isArray(j.settings.tariffs)) {
       const s = j.settings;
       S.settings = { name1: String(s.name1 || "Stromzähler 1").slice(0, 40), name2: String(s.name2 || "Stromzähler 2").slice(0, 40), wpIn: s.wpIn === "e1" ? "e1" : "e2",
@@ -930,9 +1018,9 @@ $("impFile").addEventListener("change", async () => {
       tDraft = null; await persistSettings();
     }
     recompute(); renderAll();
-    const years = [...new Set(Object.keys(clean).map(d => d.slice(0, 4)))];
+    const years = [...new Set([...Object.keys(clean).map(d => d.slice(0, 4)), ...migYears])];
     for (const y of years) await persistYear(y);
-    toast("dataToast", `${Object.keys(clean).length} Ablesungen eingespielt.`);
+    toast("dataToast", `${Object.keys(clean).length} Einträge eingespielt.`);
   } catch (e) { toast("dataToast", "Die Datei ist keine gültige Zählerbuch-Sicherung.", true); }
   $("impFile").value = "";
 });
