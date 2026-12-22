@@ -281,6 +281,7 @@ nav.tabs a svg { display: none; }
         <label>Von <input type="date" id="aFrom"></label>
         <label>Bis <input type="date" id="aTo"></label>
         <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)"><input type="checkbox" id="aFc" checked> Prognose zeigen</label>
+        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)"><input type="checkbox" id="aBase"> Grundgebühren anteilig in Kosten</label>
       </div>
       <div class="chart-box"><canvas id="aChart" aria-label="Auswertungsdiagramm"></canvas></div>
       <div class="table-scroll" style="max-height:480px"><table id="aTable"></table></div>
@@ -457,10 +458,13 @@ const METRICS = {
 };
 const mLabel = k => { const l = METRICS[k].label; return typeof l === "function" ? l() : l; };
 
+// Anzeigeoption: Grundgebühren anteilig in den Kosten enthalten (Standard: ja)
+let BASE_FEES = (() => { try { return localStorage.getItem("zb-basefees") !== "0"; } catch (e) { return true; } })();
 // Kosten eines Tages aus einem Verbrauchswert (auch für Prognosen genutzt)
 function costOf(k, v, t, ds) {
   if (v == null || !t) return null;
   const yd = isLeap(+ds.slice(0, 4)) ? 366 : 365;
+  if (!BASE_FEES) t = { ...t, gE: 0, gW: 0, gG: 0 };
   switch (k) {
     case "eTot": case "hh": return v * t.pE + (t.gE || 0) / yd;
     case "e1": case "e2": case "wp": return v * t.pE;
@@ -771,6 +775,8 @@ function initAnalysisControls() {
     rangeTouched = false; renderAnalysis();
   });
   ["aMetric", "aFc"].forEach(id => $(id).addEventListener("change", renderAnalysis));
+  $("aBase").checked = BASE_FEES;
+  $("aBase").addEventListener("change", () => { BASE_FEES = $("aBase").checked; try { localStorage.setItem("zb-basefees", BASE_FEES ? "1" : "0"); } catch (e) {} recompute(); renderView(); });
   ["aFrom", "aTo"].forEach(id => $(id).addEventListener("change", () => { rangeTouched = true; renderAnalysis(); }));
 }
 function renderAnalysis() {
@@ -814,7 +820,7 @@ function renderAnalysis() {
   }).join("");
   const foot = rows.length ? `<tfoot><tr><td>Summe${tfv || tfc ? " inkl. Prognose" : ""}</td>${isCost ? "" : `<td class="num">${fmt(tv + tfv, md.dec)}</td>`}<td class="num">${eur(tc + tfc)}</td><td class="num">${tn + 0 ? (isCost ? eur((tc + tfc) / (tn + rows.reduce((a, r) => a + r.fn, 0))) : fmt((tv + tfv) / (tn + rows.reduce((a, r) => a + r.fn, 0)), md.dec ? 2 : 1)) : "–"}</td><td class="num">${tn}</td><td></td></tr></tfoot>` : "";
   $("aTable").innerHTML = rows.length ? head + `<tbody>${[...body.split("</tr>").filter(Boolean).map(x => x + "</tr>")].reverse().join("")}</tbody>` + foot : `<tbody><tr><td class="empty">Für diesen Zeitraum gibt es keine Daten.</td></tr></tbody>`;
-  $("aMethod").textContent = (md.note ? `Kosten: ${md.note}. ` : "") + "Fehlende Tage zwischen zwei Ablesungen werden gleichmäßig verteilt (geschätzt). Prognose: Ø Tagesverbrauch desselben Monats im jüngsten Jahr mit mindestens 10 erfassten Tagen, sonst Ø der letzten 30 Tage; Preise nach dem aktuellen Tarif." + (gran === "day" ? " In der Tagesansicht gibt es keine Prognose." : "");
+  $("aMethod").textContent = (BASE_FEES ? "Kosten inkl. anteiliger Grundgebühren (Strom gesamt, Wasser, Gas). " : "Kosten nur mit Arbeitspreisen, ohne Grundgebühren. ") + (md.note ? `Kosten: ${md.note}. ` : "") + "Fehlende Tage zwischen zwei Ablesungen werden gleichmäßig verteilt (geschätzt). Prognose: Ø Tagesverbrauch desselben Monats im jüngsten Jahr mit mindestens 10 erfassten Tagen, sonst Ø der letzten 30 Tage; Preise nach dem aktuellen Tarif." + (gran === "day" ? " In der Tagesansicht gibt es keine Prognose." : "");
 }
 
 /* ---------- Tarife ---------- */
