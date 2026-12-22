@@ -373,7 +373,7 @@ const meterLabel = m => m.k === "e1" ? S.settings.name1 : m.k === "e2" ? S.setti
 
 const DEFAULT_SETTINGS = () => ({
   name1: "Stromzähler 1", name2: "Stromzähler 2", wpIn: "e2",
-  tariffs: [{ from: "2025-01-01", to: "", pE: 0.32, gE: 150, pW: 4.2, gW: 0, pG: 0.11, gG: 14, bw: 11.2, zz: 0.95 }],
+  tariffs: [{ from: "2025-01-01", to: "", pE: 0.32, gE: 75, pW: 4.2, gW: 0, pG: 0.11, gG: 14, bw: 11.2, zz: 0.95 }],
 });
 
 /* ---------- Zustand und Speicher ---------- */
@@ -448,8 +448,8 @@ function currentTariff() { return tariffFor(todayStr()) || [...S.settings.tariff
 const METRICS = {
   total: { label: "Kosten gesamt", unit: "€", dec: 2, color: "--c-kosten", costOnly: true },
   eTot: { label: "Strom gesamt", unit: "kWh", dec: 0, color: "--c-strom" },
-  e1: { label: () => S.settings.name1, unit: "kWh", dec: 0, color: "--c-strom", note: "nur Arbeitspreis" },
-  e2: { label: () => S.settings.name2, unit: "kWh", dec: 0, color: "--c-strom", note: "nur Arbeitspreis" },
+  e1: { label: () => S.settings.name1, unit: "kWh", dec: 0, color: "--c-strom", note: "Arbeitspreis plus Grundgebühr dieses Zählers" },
+  e2: { label: () => S.settings.name2, unit: "kWh", dec: 0, color: "--c-strom", note: "Arbeitspreis plus Grundgebühr dieses Zählers" },
   wp: { label: "Wärmepumpe", unit: "kWh", dec: 1, color: "--c-wp", note: "Arbeitspreis, im Strom enthalten" },
   hh: { label: "Strom ohne Wärmepumpe", unit: "kWh", dec: 0, color: "--c-hh" },
   w: { label: "Wasser", unit: "m³", dec: 1, color: "--c-wasser" },
@@ -466,8 +466,9 @@ function costOf(k, v, t, ds) {
   const yd = isLeap(+ds.slice(0, 4)) ? 366 : 365;
   if (!BASE_FEES) t = { ...t, gE: 0, gW: 0, gG: 0 };
   switch (k) {
-    case "eTot": case "hh": return v * t.pE + (t.gE || 0) / yd;
-    case "e1": case "e2": case "wp": return v * t.pE;
+    case "eTot": case "hh": return v * t.pE + 2 * (t.gE || 0) / yd; // Grundgebühr je Zähler, 2 Zähler
+    case "e1": case "e2": return v * t.pE + (t.gE || 0) / yd;
+    case "wp": return v * t.pE;
     case "w": return v * t.pW + (t.gW || 0) / yd;
     case "g": return v * (t.bw || 0) * (t.zz || 0) * t.pG + (t.gG || 0) * 12 / yd;
     case "gk": return v * t.pG + (t.gG || 0) * 12 / yd;
@@ -722,7 +723,7 @@ function renderOverview() {
         ${gk ? `<dt>Energie ${Y} (Progn.)</dt><dd>${fmt(gk.v + gk.fv, 0)} kWh</dd>` : ""}
       </dl>
     </article>`;
-  }).join("") + `<p class="muted" style="grid-column:1/-1;font-size:.78rem;margin:0">* Vorjahr nicht vollständig erfasst. Kosten von Strom gesamt, Wasser und Gas enthalten die anteiligen Grundgebühren; Wärmepumpe und Zähler-Einzelwerte nur den Arbeitspreis.</p>`;
+  }).join("") + `<p class="muted" style="grid-column:1/-1;font-size:.78rem;margin:0">* Vorjahr nicht vollständig erfasst. Kosten von Strom gesamt, den beiden Zählern, Wasser und Gas enthalten die anteiligen Grundgebühren (Strom: je Zähler); die Wärmepumpe nur den Arbeitspreis.</p>`;
 
   // Monatskosten gestapelt
   const labels = MONTHS.map((m, i) => m);
@@ -826,7 +827,7 @@ function renderAnalysis() {
 /* ---------- Tarife ---------- */
 const TCOLS = [
   ["from", "Gültig ab", "date"], ["to", "Gültig bis", "date"],
-  ["pE", "Strom €/kWh", "n"], ["gE", "Strom Grundgeb. €/Jahr", "n"],
+  ["pE", "Strom €/kWh", "n"], ["gE", "Strom Grundgeb. €/Zähler und Jahr", "n"],
   ["pW", "Wasser €/m³", "n"], ["gW", "Wasser Grundgeb. €/Jahr", "n"],
   ["pG", "Gas €/kWh", "n"], ["gG", "Gas Grundgeb. €/Monat", "n"],
   ["bw", "Gas Brennwert kWh/m³", "n"], ["zz", "Gas Zustandszahl", "n"],
