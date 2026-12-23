@@ -119,7 +119,16 @@ input.meter:focus { background: var(--surface); border-color: var(--accent); }
 
 /* Tabellen */
 .table-scroll { overflow-x: auto; }
-.table-full { overflow-x: auto; } /* nur seitlich scrollbar, nie vertikal */
+.table-full { overflow-x: auto; }
+.pick { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.pick .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.pchip { border: 1px solid var(--line); background: var(--surface); border-radius: 20px; padding: 7px 14px; min-height: 38px; white-space: nowrap; font-size: 0.95rem; }
+.pchip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 500; }
+.pchip.ca { background: #2456c9; border-color: #2456c9; color: #fff; font-weight: 500; }
+.pchip.cb { background: #e07b00; border-color: #e07b00; color: #fff; font-weight: 500; }
+.pchip.cmp[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+#aTable th.ha { color: #2456c9; } #aTable th.hb { color: #e07b00; }
+.dpos { color: var(--bad); } .dneg { color: var(--ok); } /* nur seitlich scrollbar, nie vertikal */
 .table-full th { position: static; }
 .mnote { display: none; }
 table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
@@ -312,7 +321,7 @@ nav.tabs a svg { display: none; }
   <section id="view-auswertung" class="stack" hidden>
     <div>
       <h1>Auswertung</h1>
-      <p class="lead">Verbrauch und Kosten pro Tag, Monat oder Jahr. Geschätzte Tage (ohne eigene Ablesung) und Prognosen sind gekennzeichnet.</p>
+      <p class="lead">Verbrauch und Kosten pro Tag, Monat oder Jahr, mit Schnellauswahl und Vergleich zweier Jahre oder Monate. Geschätzte Tage (ohne eigene Ablesung) und Prognosen sind gekennzeichnet.</p>
     </div>
     <div class="panel stack">
       <div class="controls">
@@ -325,6 +334,11 @@ nav.tabs a svg { display: none; }
             <button type="button" data-g="month" aria-pressed="true">Monat</button>
             <button type="button" data-g="year">Jahr</button>
           </div>
+        </div>
+        <div class="pick" id="aPick">
+          <div class="label">Jahr</div><div class="chips" id="aYears"></div>
+          <div id="aMonWrap"><div class="label">Monat</div><div class="chips" id="aMonths" style="margin-top:3px"></div></div>
+          <div class="chips"><button type="button" class="pchip cmp" id="aCmp" aria-pressed="false">Vergleichen</button></div>
         </div>
         <label>Von <input type="date" id="aFrom"></label>
         <label>Bis <input type="date" id="aTo"></label>
@@ -872,21 +886,114 @@ function defaultRange() {
   if (gran === "month") return [`${Y - 1}-01-01`, `${Y}-12-31`];
   return [M.lastDs ? fromDay(M.minD) : `${Y}-01-01`, `${Y + 1}-12-31`];
 }
+/* ---------- Zeitraumauswahl und Vergleich (Chips wachsen mit den Daten) ---------- */
+const MONTHS_LONG = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+let cmpOn = false; let cmpPicks = []; let ctxYear = null;
+const dim = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+function dataYears() { if (!M.lastDs || !isFinite(M.minD)) return []; const a = +fromDay(M.minD).slice(0, 4), b = +M.lastDs.slice(0, 4); const r = []; for (let y = a; y <= b; y++) r.push(String(y)); return r; }
+function dataMonths(y) { const s = new Set(); for (const r of M.days) if (r.ds.startsWith(y + "-")) s.add(r.ds.slice(5, 7)); return [...s].sort(); }
+const monthSpan = key => [key + "-01", key + "-" + String(dim(+key.slice(0, 4), +key.slice(5, 7))).padStart(2, "0")];
+const pickLabel = key => key.length === 4 ? key : `${MONTHS[+key.slice(5, 7) - 1]} ${key.slice(0, 4)}`;
+const pickLong = key => key.length === 4 ? key : `${MONTHS_LONG[+key.slice(5, 7) - 1]} ${key.slice(0, 4)}`;
+function defaultPicks() {
+  const ys = dataYears(); if (gran === "month") return ys.slice(-2);
+  const all = []; for (const y of ys) for (const m of dataMonths(y)) all.push(`${y}-${m}`); return all.slice(-2);
+}
+function setRange(f, t) { rangeTouched = true; $("aFrom").value = f; $("aTo").value = t; renderAnalysis(); }
+function mkChip(label, cls, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "pchip " + cls; b.textContent = label; b.onclick = fn; return b; }
+function togglePick(key) {
+  const i = cmpPicks.indexOf(key);
+  if (i >= 0) { if (cmpPicks.length > 1) cmpPicks.splice(i, 1); } else { cmpPicks.push(key); if (cmpPicks.length > 2) cmpPicks.shift(); }
+  renderAnalysis();
+}
+function renderPick() {
+  const ys = dataYears(); const box = $("aPick");
+  box.hidden = !ys.length; if (!ys.length) return;
+  if (!ctxYear || !ys.includes(ctxYear)) ctxYear = ys[ys.length - 1];
+  $("aCmp").hidden = gran === "year"; $("aCmp").setAttribute("aria-pressed", cmpOn);
+  $("aCmp").textContent = cmpOn ? "Vergleich beenden" : "Vergleichen";
+  const from = $("aFrom").value, to = $("aTo").value;
+  const yc = $("aYears"); yc.innerHTML = ""; const mc = $("aMonths"); mc.innerHTML = "";
+  const pcls = key => { const i = cmpPicks.indexOf(key); return i < 0 ? "" : i === 0 ? "ca" : "cb"; };
+  if (cmpOn && gran === "month") {
+    ys.forEach(y => yc.appendChild(mkChip(y, pcls(y), () => togglePick(y))));
+  } else if (cmpOn && gran === "day") {
+    ys.forEach(y => yc.appendChild(mkChip(y, y === ctxYear ? "on" : "", () => { ctxYear = y; renderAnalysis(); })));
+    dataMonths(ctxYear).forEach(m => { const key = `${ctxYear}-${m}`; mc.appendChild(mkChip(MONTHS[+m - 1], pcls(key), () => togglePick(key))); });
+  } else {
+    yc.appendChild(mkChip("Alle", "", () => { rangeTouched = false; renderAnalysis(); }));
+    ys.forEach(y => {
+      const on = gran === "day" ? y === ctxYear : (from === `${y}-01-01` && to === `${y}-12-31`);
+      yc.appendChild(mkChip(y, on ? "on" : "", () => {
+        ctxYear = y;
+        if (gran === "day") { const ms = dataMonths(y); const [f, t] = monthSpan(`${y}-${ms[ms.length - 1]}`); setRange(f, t); } else setRange(`${y}-01-01`, `${y}-12-31`);
+      }));
+    });
+    if (gran === "day") dataMonths(ctxYear).forEach(m => { const [f, t] = monthSpan(`${ctxYear}-${m}`); mc.appendChild(mkChip(MONTHS[+m - 1], from === f && to === t ? "on" : "", () => setRange(f, t))); });
+  }
+  $("aMonWrap").hidden = gran !== "day";
+  $("aFrom").parentElement.hidden = cmpOn; $("aTo").parentElement.hidden = cmpOn;
+}
+function renderCompare() {
+  const k = $("aMetric").value; const md = METRICS[k]; const isCost = !!md.costOnly;
+  const [A, B] = cmpPicks; const dayMode = gran === "day";
+  const withFc = $("aFc").checked && !dayMode;
+  const get = key => {
+    const rows = dayMode ? aggregate(k, "day", ...monthSpan(key), false) : aggregate(k, "month", key + "-01-01", key + "-12-31", withFc);
+    const m = new Map(); for (const r of rows) if (r.n || r.fn) m.set(+(dayMode ? r.key.slice(8, 10) : r.key.slice(5, 7)), { v: r.v + r.fv, c: r.c + r.fc, fc: r.fn > 0 });
+    return m;
+  };
+  const a = get(A), b = get(B);
+  const n = dayMode ? 31 : 12; const idx = []; for (let i = 1; i <= n; i++) if (a.has(i) || b.has(i)) idx.push(i);
+  const lab = i => dayMode ? i + "." : MONTHS[i - 1];
+  const val = x => x ? (isCost ? x.c : x.v) : null;
+  const colA = "#2456c9", colB = "#e07b00";
+  const base = chartBase(); base.scales.y.ticks.callback = v => isCost ? fmt(v, 0) + " €" : fmt(v, 0);
+  base.scales.y.title = { display: true, text: isCost ? "€" : md.unit, color: css("--muted") };
+  base.plugins.tooltip.callbacks = { label: c => `${c.dataset.label}: ${isCost ? eur(c.parsed.y) : fmt(c.parsed.y, md.dec) + " " + md.unit}` };
+  const mk = (key, m, col) => ({ type: "bar", label: pickLong(key), data: idx.map(i => { const x = m.get(i); return x ? +(val(x)).toFixed(2) : null; }), backgroundColor: col, borderRadius: 2 });
+  drawChart("aChart", { data: { labels: idx.map(lab), datasets: [mk(A, a, colA), mk(B, b, colB)] }, options: base });
+  const f1 = x => x == null ? "–" : isCost ? eur(x) : fmt(x, md.dec);
+  const dcell = (x, y, money) => { if (x == null || y == null) return `<td class="num">–</td>`; const d = y - x; const cl = d > 0 ? "dpos" : d < 0 ? "dneg" : ""; return `<td class="num ${cl}">${d > 0 ? "+" : d < 0 ? "−" : ""}${money ? eur(Math.abs(d)) : fmt(Math.abs(d), md.dec)}</td>`; };
+  const pcell = (x, y) => { if (x == null || y == null || x === 0) return `<td class="num">–</td>`; const p = (y - x) / x * 100; const cl = p > 0 ? "dpos" : p < 0 ? "dneg" : ""; return `<td class="num ${cl}">${p > 0 ? "+" : p < 0 ? "−" : ""}${fmt(Math.abs(p), 1)} %</td>`; };
+  let head = `<thead><tr><th>${dayMode ? "Tag" : "Monat"}</th>`;
+  if (!isCost) head += `<th class="ha">${esc(pickLabel(A))} (${md.unit})</th><th class="hb">${esc(pickLabel(B))} (${md.unit})</th><th>Diff.</th><th>Diff. %</th>`;
+  head += `<th class="ha">Kosten ${esc(pickLabel(A))}</th><th class="hb">Kosten ${esc(pickLabel(B))}</th><th>Diff. €</th>${isCost ? "<th>Diff. %</th>" : ""}</tr></thead>`;
+  let sva = 0, svb = 0, sca = 0, scb = 0, nBoth = 0;
+  const body = idx.map(i => {
+    const x = a.get(i), y = b.get(i); const both = x && y; if (both) { sva += x.v; svb += y.v; sca += x.c; scb += y.c; nBoth++; }
+    let r = `<tr><td>${lab(i)}${(x && x.fc) || (y && y.fc) ? ` <span class="muted">(Prognose)</span>` : ""}</td>`;
+    if (!isCost) r += `<td class="num">${f1(x ? x.v : null)}</td><td class="num">${f1(y ? y.v : null)}</td>${dcell(x ? x.v : null, y ? y.v : null, false)}${pcell(x ? x.v : null, y ? y.v : null)}`;
+    r += `<td class="num">${f1c(x)}</td><td class="num">${f1c(y)}</td>${dcell(x ? x.c : null, y ? y.c : null, true)}${isCost ? pcell(x ? x.c : null, y ? y.c : null) : ""}</tr>`;
+    return r;
+  }).join("");
+  function f1c(x) { return x ? eur(x.c) : "–"; }
+  let foot = `<tfoot><tr><td>Summe (${nBoth} ${dayMode ? "gemeinsame Tage" : "gemeinsame Monate"})</td>`;
+  if (!isCost) foot += `<td class="num">${f1(sva)}</td><td class="num">${f1(svb)}</td>${dcell(sva, svb, false)}${pcell(sva, svb)}`;
+  foot += `<td class="num">${eur(sca)}</td><td class="num">${eur(scb)}</td>${dcell(sca, scb, true)}${isCost ? pcell(sca, scb) : ""}</tr></tfoot>`;
+  $("aTable").innerHTML = idx.length ? head + `<tbody>${body}</tbody>` + foot : `<tbody><tr><td class="empty">Für diese Auswahl gibt es keine Daten.</td></tr></tbody>`;
+  $("aMethod").textContent = `Vergleich ${pickLong(A)} (blau) mit ${pickLong(B)} (orange). Die Summe zählt nur ${dayMode ? "Tage" : "Monate"}, für die beide Zeiträume Werte haben. ` + (BASE_FEES ? "Kosten inkl. anteiliger Grundgebühren." : "Kosten ohne Grundgebühren.") + (withFc ? " Monate mit Prognose sind gekennzeichnet." : "");
+}
 function initAnalysisControls() {
   $("aMetric").innerHTML = Object.keys(METRICS).map(k => `<option value="${k}">${esc(mLabel(k))}</option>`).join("");
   $("aMetric").value = "eTot";
   $("aGran").querySelectorAll("button").forEach(b => b.onclick = () => {
     gran = b.dataset.g; $("aGran").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
-    rangeTouched = false; renderAnalysis();
+    rangeTouched = false;
+    if (gran === "year") cmpOn = false; else if (cmpOn) cmpPicks = defaultPicks();
+    renderAnalysis();
   });
   ["aMetric", "aFc"].forEach(id => $(id).addEventListener("change", renderAnalysis));
   $("aBase").checked = BASE_FEES;
   $("aBase").addEventListener("change", () => { BASE_FEES = $("aBase").checked; try { localStorage.setItem("zb-basefees", BASE_FEES ? "1" : "0"); } catch (e) {} recompute(); renderView(); });
   ["aFrom", "aTo"].forEach(id => $(id).addEventListener("change", () => { rangeTouched = true; renderAnalysis(); }));
+  $("aCmp").onclick = () => { cmpOn = !cmpOn; if (cmpOn) cmpPicks = defaultPicks(); renderAnalysis(); };
 }
 function renderAnalysis() {
   $("aMetric").querySelectorAll("option").forEach(o => o.textContent = mLabel(o.value));
   if (!rangeTouched || !$("aFrom").value || !$("aTo").value) { const [f, t] = defaultRange(); $("aFrom").value = f; $("aTo").value = t; }
+  renderPick();
+  if (cmpOn && cmpPicks.length === 2) return renderCompare();
   const k = $("aMetric").value; const md = METRICS[k]; const isCost = !!md.costOnly;
   let from = $("aFrom").value, to = $("aTo").value; if (from > to) [from, to] = [to, from];
   const withFc = $("aFc").checked && gran !== "day";
